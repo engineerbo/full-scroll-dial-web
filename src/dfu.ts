@@ -10,6 +10,7 @@ import { getRequiredElement } from './dom';
 import { renderDfuSteps } from './dfu-steps';
 import { BTN_CONNECT, BTN_DISCONNECT } from './button-classes';
 import { infoTip } from './info-tip';
+import { DEVICE_PORT_FILTER } from './constants';
 
 const PROGRESS_INDETERMINATE =
   'h-full rounded-full bg-blue-400 animate-pulse transition-all duration-300';
@@ -369,7 +370,7 @@ export function bindDfuController(
       transport = new SerialSmpTransport(
         knownPort
           ? () => Promise.resolve(knownPort)
-          : () => navigator.serial.requestPort(),
+          : () => navigator.serial.requestPort(DEVICE_PORT_FILTER),
         115200
       );
       transport.onError((err) => void disconnect(err.message));

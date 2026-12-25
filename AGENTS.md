@@ -102,6 +102,7 @@ All shared timing/layout values live in `src/constants.ts`:
 | `SENSITIVITY_DEBOUNCE_MS` | 500 ms  | Slider save debounce                                  |
 | `POLL_INTERVAL_MS`        | 1000 ms | GET_ALL_STATES polling interval                       |
 | `THUMB_RADIUS_PX`         | 8 px    | Range thumb radius for label positioning              |
+| `DEVICE_PORT_FILTER`      | 0xFEED  | Port picker USB vendor ID filter (app and bootloader) |
 
 Protocol-layer constants (baud rate, command IDs, TLV types) live in `protocol/*/src/constants.ts`.
 

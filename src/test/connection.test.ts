@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { ConnectionManager } from '../connection';
+import { ConnectionManager, NO_RESPONSE_REASON } from '../connection';
 import type { ConnectionCallbacks } from '../connection';
 
 // ── Mock CommandProtocol ─────────────────────────────────────────────────────
@@ -23,9 +23,7 @@ const { MockCommandProtocol, getLatestProtocol } = vi.hoisted(() => {
       this.cbs.set(event, cb);
     }
 
-    start(): void {
-      this.cbs.get('stateChange')?.('connected');
-    }
+    start(): void {}
 
     stop(): void {
       this.cbs.get('stateChange')?.('disconnected');
@@ -234,10 +232,36 @@ describe('ConnectionManager', () => {
       expect(conn.signal).toBeInstanceOf(AbortSignal);
     });
 
-    it('onConnected fires when the protocol emits stateChange → connected', async () => {
+    it('onConnected does not fire before the handshake completes', async () => {
       await connectConfigMode();
-      // MockCommandProtocol.start() fires stateChange synchronously
+      expect(calls.connected).toBe(0);
+    });
+
+    it('onConnected fires on the first sync', async () => {
+      await connectConfigMode();
+      getLatestProtocol().simulateSynced();
       expect(calls.connected).toBe(1);
+    });
+
+    it('onConnected fires only once across re-syncs', async () => {
+      await connectConfigMode();
+      getLatestProtocol().simulateSynced();
+      getLatestProtocol().simulateSynced();
+      expect(calls.connected).toBe(1);
+      expect(calls.synced).toBe(2);
+    });
+
+    it('a failed handshake disconnects instead of reporting connected', async () => {
+      // e.g. firmware without the command protocol, or an unrelated port
+      await connectConfigMode();
+      getLatestProtocol().simulateError(
+        new Error('Sync failed: no ACK_SYNC received after max retries')
+      );
+      await settle();
+      expect(calls.connected).toBe(0);
+      expect(calls.errors).toEqual([]);
+      expect(calls.disconnected).toEqual([NO_RESPONSE_REASON]);
+      expect(conn.connected).toBe(false);
     });
 
     it('onSynced fires when the protocol emits synced', async () => {
@@ -246,10 +270,19 @@ describe('ConnectionManager', () => {
       expect(calls.synced).toBe(1);
     });
 
-    it('onError fires when the protocol emits an error', async () => {
+    it('onError fires when the protocol emits an error after sync', async () => {
       await connectConfigMode();
+      getLatestProtocol().simulateSynced();
       getLatestProtocol().simulateError(new Error('framing error'));
       expect(calls.errors).toEqual(['Error — framing error']);
+      expect(conn.connected).toBe(true);
+    });
+
+    it('requestPort is filtered to the device vendor ID', async () => {
+      await connectConfigMode();
+      expect(serial.requestPort).toHaveBeenCalledWith({
+        filters: [{ usbVendorId: 0xfeed }],
+      });
     });
 
     it('a disconnect listener is registered on navigator.serial', async () => {

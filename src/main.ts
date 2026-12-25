@@ -133,9 +133,11 @@ connectBtn.addEventListener('click', async () => {
 
   if (mode === 'config') {
     try {
+      setStatus('Connecting…');
       await conn.connect();
     } catch (error) {
       if (error instanceof DOMException && error.name === 'NotFoundError') {
+        setStatus('Disconnected');
         connectBtn.disabled = false;
         return;
       }

@@ -1,6 +1,10 @@
 import { buildImageStateRequest, encodeLines } from '../protocol/mcumgr';
 import { SERIAL_CONFIG } from '../protocol/reliable-serial';
 import { CommandProtocol } from '../protocol/command';
+import { DEVICE_PORT_FILTER } from './constants';
+
+export const NO_RESPONSE_REASON =
+  'No response from device — try updating its firmware';
 
 export interface ConnectionCallbacks {
   onConnected(): void;
@@ -48,7 +52,8 @@ export class ConnectionManager {
     this.state = { status: 'connecting' };
 
     try {
-      const requestedPort = await navigator.serial.requestPort();
+      const requestedPort =
+        await navigator.serial.requestPort(DEVICE_PORT_FILTER);
       await requestedPort.open({ baudRate: SERIAL_CONFIG.BAUD_RATE });
 
       if (await this.probeSmp(requestedPort)) {
@@ -65,18 +70,24 @@ export class ConnectionManager {
       const writer = requestedPort.writable.getWriter();
       const reader = requestedPort.readable.getReader();
 
-      protocol.on('stateChange', (protocolState) => {
-        if (protocolState === 'connected') {
-          this.callbacks.onConnected();
-        }
-        // 'disconnected' is handled by disconnect() — not here
-      });
+      // The engine reports 'connected' as soon as it starts, before the device has
+      // answered, so only treat the device as connected once the handshake completes
+      let isSynced = false;
 
       protocol.on('synced', () => {
+        if (!isSynced) {
+          isSynced = true;
+          this.callbacks.onConnected();
+        }
         this.callbacks.onSynced();
       });
 
       protocol.on('error', (error) => {
+        // Nothing is sent before the handshake, so an error here means it failed
+        if (!isSynced) {
+          void this.disconnect(NO_RESPONSE_REASON);
+          return;
+        }
         this.callbacks.onError(`Error — ${error.message}`);
       });
 
