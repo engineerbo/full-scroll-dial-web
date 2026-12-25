@@ -23,16 +23,23 @@ export interface FieldBinding {
   cleanup(): void;
 }
 
+/** Decodes a little-endian u16 poll value; undefined if the entry is too short. */
+export function readU16LE(entry: Uint8Array): number | undefined {
+  if (entry.length < 2) return undefined;
+  return entry[0]! | (entry[1]! << 8);
+}
+
 export function checkPoll(
   entries: Map<string, Uint8Array>,
   key: string,
   defaultValue: number,
   pollLastSeen: Map<string, number>,
-  onValue: (v: number) => void
+  onValue: (v: number) => void,
+  decode: (entry: Uint8Array) => number | undefined = (entry) => entry[0]
 ): void {
   const entry = entries.get(key);
   if (!entry) return;
-  const value = entry[0] ?? defaultValue;
+  const value = decode(entry) ?? defaultValue;
   if (pollLastSeen.get(key) !== value) {
     pollLastSeen.set(key, value);
     onValue(value);

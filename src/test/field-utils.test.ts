@@ -3,6 +3,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   checkPoll,
+  readU16LE,
   makeFieldCallback,
   makeEnumSelectField,
   CARD,
@@ -11,6 +12,20 @@ import {
 import type { FieldContext } from '../config/field-utils';
 import type { ConnectionManager } from '../connection';
 import type { Poller } from '../poller';
+
+// ── readU16LE ─────────────────────────────────────────────────────────────────
+
+describe('readU16LE', () => {
+  it('decodes little-endian bytes', () => {
+    expect(readU16LE(new Uint8Array([0x2c, 0x01]))).toBe(300);
+    expect(readU16LE(new Uint8Array([0xff, 0xff]))).toBe(0xffff);
+  });
+
+  it('returns undefined when the entry is shorter than two bytes', () => {
+    expect(readU16LE(new Uint8Array([0x2c]))).toBeUndefined();
+    expect(readU16LE(new Uint8Array([]))).toBeUndefined();
+  });
+});
 
 // ── checkPoll ─────────────────────────────────────────────────────────────────
 
@@ -370,5 +385,32 @@ describe('makeEnumSelectField — cleanup', () => {
     vi.advanceTimersByTime(2000);
     expect(q('testStatusText').textContent).not.toBe('Save failed');
     vi.useRealTimers();
+  });
+});
+
+describe('checkPoll with a custom decoder', () => {
+  it('passes the decoded value to onValue and pollLastSeen', () => {
+    const pollLastSeen = new Map<string, number>();
+    const onValue = vi.fn();
+    const entries = new Map([['key', new Uint8Array([0x10, 0x0e])]]);
+    checkPoll(entries, 'key', 0, pollLastSeen, onValue, readU16LE);
+    expect(onValue).toHaveBeenCalledWith(3600);
+    expect(pollLastSeen.get('key')).toBe(3600);
+  });
+
+  it('detects a change in the high byte only', () => {
+    const pollLastSeen = new Map<string, number>([['key', 0x0010]]);
+    const onValue = vi.fn();
+    const entries = new Map([['key', new Uint8Array([0x10, 0x01])]]);
+    checkPoll(entries, 'key', 0, pollLastSeen, onValue, readU16LE);
+    expect(onValue).toHaveBeenCalledWith(0x0110);
+  });
+
+  it('falls back to defaultValue when the decoder returns undefined', () => {
+    const pollLastSeen = new Map<string, number>();
+    const onValue = vi.fn();
+    const entries = new Map([['key', new Uint8Array([1])]]);
+    checkPoll(entries, 'key', 60, pollLastSeen, onValue, readU16LE);
+    expect(onValue).toHaveBeenCalledWith(60);
   });
 });
