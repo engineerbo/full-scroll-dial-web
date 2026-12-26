@@ -1,4 +1,5 @@
 import {
+  MAX_PAYLOAD_SIZE,
   ProtocolEngine,
   type ProtocolEngineEvents,
 } from '../../reliable-serial/src/protocol-engine';
@@ -13,11 +14,15 @@ export type CommandProtocolEvents = {
   response: [group: number, cmd: number, status: number, data: Uint8Array];
 };
 
+/** Commands waiting for the engine's single in-flight slot. */
+export const MAX_QUEUED_COMMANDS = 8;
+
 export class CommandProtocol
   extends TypedEmitter<CommandProtocolEvents>
   implements ProtocolEngineEvents
 {
   private engine: ProtocolEngine;
+  private queue: Uint8Array[] = [];
 
   constructor() {
     super();
@@ -25,8 +30,26 @@ export class CommandProtocol
     this.engine.setOnFrameToSend((frame) => this.emit('frameToSend', frame));
   }
 
+  /**
+   * Sends now if the engine is free, otherwise queues behind the frame in flight.
+   * Throws if disconnected, the payload is too large or the queue is full.
+   */
   public send(group: number, cmd: number, payload?: Uint8Array): void {
-    this.engine.send(new Uint8Array([group, cmd, ...(payload ?? [])]));
+    const frame = new Uint8Array([group, cmd, ...(payload ?? [])]);
+    if (!this.engine.busy && this.queue.length === 0) {
+      this.engine.send(frame);
+      return;
+    }
+    // Validate now, since a queued frame is sent from an engine callback
+    if (frame.length > MAX_PAYLOAD_SIZE) {
+      throw new Error(
+        `Payload size ${frame.length} exceeds maximum ${MAX_PAYLOAD_SIZE}`
+      );
+    }
+    if (this.queue.length >= MAX_QUEUED_COMMANDS) {
+      throw new Error('Send queue full');
+    }
+    this.queue.push(frame);
   }
 
   public receiveByte(byte: number): void {
@@ -38,6 +61,7 @@ export class CommandProtocol
   }
 
   public stop(): void {
+    this.queue = [];
     this.engine.stop();
   }
 
@@ -60,5 +84,11 @@ export class CommandProtocol
 
   onSynced(): void {
     this.emit('synced');
+  }
+
+  onIdle(): void {
+    if (this.engine.busy) return;
+    const next = this.queue.shift();
+    if (next) this.engine.send(next);
   }
 }

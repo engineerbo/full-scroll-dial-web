@@ -555,4 +555,88 @@ describe('ProtocolEngine', () => {
     expect(decoded).not.toBeNull();
     expect(decoded![1]).toBe(0); // seq wrapped to 0
   });
+
+  // ── busy / onIdle ─────────────────────────────────────────────────────────
+
+  describe('busy and onIdle', () => {
+    const onIdle = vi.fn();
+    let idleEngine: ProtocolEngine;
+
+    beforeEach(() => {
+      onIdle.mockClear();
+      idleEngine = new ProtocolEngine({ ...createEvents(), onIdle });
+    });
+
+    test('busy while the SYNC is unanswered, idle after ACK_SYNC', () => {
+      vi.useFakeTimers();
+      idleEngine.start();
+      expect(idleEngine.busy).toBe(true);
+      completeSync(idleEngine);
+      expect(idleEngine.busy).toBe(false);
+      expect(onIdle).toHaveBeenCalledOnce();
+    });
+
+    test('onIdle fires after onSynced on a device-initiated SYNC', () => {
+      vi.useFakeTimers();
+      const order: string[] = [];
+      mockOnSynced.mockImplementation(() => order.push('synced'));
+      onIdle.mockImplementation(() => order.push('idle'));
+      idleEngine.start();
+      buildFrame([FrameID.SYNC]).forEach((b) => idleEngine.receiveByte(b));
+      expect(order).toEqual(['synced', 'idle']);
+      mockOnSynced.mockReset();
+    });
+
+    test('onIdle fires when a DATA frame is acknowledged, not before', () => {
+      vi.useFakeTimers();
+      idleEngine.start();
+      completeSync(idleEngine);
+      onIdle.mockClear();
+
+      idleEngine.send(new Uint8Array([1]));
+      expect(idleEngine.busy).toBe(true);
+      buildFrame([FrameID.ACK, 0x05]).forEach((b) => idleEngine.receiveByte(b));
+      expect(onIdle).not.toHaveBeenCalled();
+
+      buildFrame([FrameID.ACK, 0x00]).forEach((b) => idleEngine.receiveByte(b));
+      expect(idleEngine.busy).toBe(false);
+      expect(onIdle).toHaveBeenCalledOnce();
+    });
+
+    test('onIdle fires after onError when DATA retries are exhausted', () => {
+      vi.useFakeTimers();
+      const order: string[] = [];
+      mockOnError.mockImplementation(() => order.push('error'));
+      onIdle.mockImplementation(() => order.push('idle'));
+      idleEngine.start();
+      completeSync(idleEngine);
+      order.length = 0;
+
+      idleEngine.send(new Uint8Array([1]));
+      for (let i = 0; i <= MAX_TX_RETRIES; i++) {
+        vi.advanceTimersByTime(ACK_DEADLINE_MS);
+      }
+      expect(order).toEqual(['error', 'idle']);
+      mockOnError.mockReset();
+    });
+
+    test('onIdle does not fire when the SYNC handshake fails', () => {
+      vi.useFakeTimers();
+      idleEngine.start();
+      for (let i = 0; i <= MAX_TX_RETRIES; i++) {
+        vi.advanceTimersByTime(ACK_DEADLINE_MS);
+      }
+      expect(mockOnError).toHaveBeenCalledOnce();
+      expect(onIdle).not.toHaveBeenCalled();
+    });
+
+    test('connected reflects start() and stop()', () => {
+      expect(idleEngine.connected).toBe(false);
+      idleEngine.start();
+      expect(idleEngine.connected).toBe(true);
+      idleEngine.stop();
+      expect(idleEngine.connected).toBe(false);
+      expect(idleEngine.busy).toBe(false);
+    });
+  });
 });

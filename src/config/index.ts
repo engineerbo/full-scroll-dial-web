@@ -125,9 +125,7 @@ export function bindConfigPanel(
             );
           }
         }
-        // Start polling only after GET_PROTOCOL_VERSION is acknowledged —
-        // the reliable-serial layer rejects a second send while the first
-        // frame is still awaiting acknowledgement.
+        // Start polling only after GET_PROTOCOL_VERSION is answered
         if (!poller) {
           poller = new Poller(() => {
             protocol.send(GROUP.CORE, CORE_CMD.GET_ALL_STATES);

@@ -40,7 +40,7 @@ Web Serial API is required. Supported: Chrome 89+, Edge 89+, Opera 76+. Firefox 
 
 **DFU mode** — connects via SMP (Simple Management Protocol) over serial, queries the running firmware version, and uploads a new `.bin` image using chunked CBOR encoding.
 
-The app auto-detects which mode the device is in at connect time by probing for SMP framing before trying the command protocol.
+The app auto-detects which mode the device is in at connect time by probing for SMP framing before trying the command protocol. Ports reporting the app's USB product ID (`APP_USB_PRODUCT_ID`) skip the probe; after a probe that finds nothing, a single `0x00` is written so the probe bytes end as their own (bad) frame instead of corrupting the first SYNC.
 
 ## Architecture
 
@@ -105,6 +105,7 @@ All shared timing/layout values live in `src/constants.ts`:
 | `THUMB_RADIUS_PX`           | 8 px      | Range thumb radius for label positioning              |
 | `DEVICE_PORT_FILTER`        | 0xFEED    | Port picker USB vendor ID filter (app and bootloader) |
 | `LOW_POWER_TIMEOUT_STOPS_S` | 5 s – 1 h | Low power timeout slider stops                        |
+| `APP_USB_PRODUCT_ID`        | 0xBEEF    | App USB product ID; these ports skip the SMP probe    |
 
 Protocol-layer constants (baud rate, command IDs, TLV types) live in `protocol/*/src/constants.ts`.
 
@@ -151,5 +152,6 @@ through the real `CommandProtocol` and config panel. The bytes are checked again
   callback via `makeFieldCallback`, which never fires for a card with nothing to poll.
 
 Use `makeRunner()` from `src/run-command.ts` rather than `makeSaver()` when the response payload is needed.
-It holds the poller gate for the whole exchange — the reliable-serial layer allows one outstanding frame, so an
-interleaved poll makes `send()` throw.
+It holds the poller gate for the whole exchange. `CommandProtocol.send()` queues commands behind the one frame
+the reliable-serial layer allows in flight (up to `MAX_QUEUED_COMMANDS`), so an interleaved poll no longer
+fails a save.

@@ -9,6 +9,7 @@ const { MockProtocolEngine, getLatestMock } = vi.hoisted(() => {
     private _events: any;
     private _onFrameToSend: ((frame: Uint8Array) => void) | null = null;
     _sentData: Uint8Array[] = [];
+    busy = false;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     constructor(events: any) {
@@ -70,6 +71,7 @@ const { MockProtocolEngine, getLatestMock } = vi.hoisted(() => {
 
 vi.mock('../../reliable-serial/src/protocol-engine', () => ({
   ProtocolEngine: MockProtocolEngine,
+  MAX_PAYLOAD_SIZE: 246,
 }));
 
 // Import AFTER vi.mock so the mock is in effect.

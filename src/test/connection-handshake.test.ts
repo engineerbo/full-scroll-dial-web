@@ -18,6 +18,7 @@ function makePort(respond: (written: Uint8Array) => Uint8Array | null) {
   const port = {
     open: vi.fn().mockResolvedValue(undefined),
     close: vi.fn().mockResolvedValue(undefined),
+    getInfo: () => ({ usbVendorId: 0xfeed }),
     get writable() {
       return writable;
     },

@@ -58,7 +58,7 @@ vi.mock('../../protocol/command/src/command-protocol', () => ({
 
 // ── Mock port ────────────────────────────────────────────────────────────────
 
-function makeMockPort() {
+function makeMockPort(usbProductId?: number) {
   const written: Uint8Array[] = [];
   const readables: ReadableStream<Uint8Array>[] = [];
   let readableIdx = 0;
@@ -75,6 +75,7 @@ function makeMockPort() {
   const port = {
     open: vi.fn().mockResolvedValue(undefined),
     close: vi.fn().mockResolvedValue(undefined),
+    getInfo: () => ({ usbVendorId: 0xfeed, usbProductId }),
     get readable(): ReadableStream<Uint8Array> {
       return readables[readableIdx++]!;
     },
@@ -479,6 +480,55 @@ describe('ConnectionManager', () => {
     });
   });
 
+  // ── 5b. SMP probe selection ───────────────────────────────────────────────
+
+  describe('SMP probe selection', () => {
+    function useMockPort(pid?: number) {
+      mockPort = makeMockPort(pid);
+      serial = makeSerialMock(mockPort.port);
+      vi.stubGlobal('navigator', { serial });
+    }
+
+    it('the app (PID 0xBEEF) is not probed and nothing is written before the protocol starts', async () => {
+      useMockPort(0xbeef);
+      mockPort.addBlockingReadable(); // listenForData only, no probe reader
+      await conn.connect();
+
+      expect(conn.connected).toBe(true);
+      expect(mockPort.written).toHaveLength(0);
+      expect(calls.smpPort).toBeNull();
+    });
+
+    it('the bootloader (PID 0xBABE) is probed', async () => {
+      useMockPort(0xbabe);
+      mockPort.addReadableWith(new Uint8Array([0x06]));
+      await conn.connect();
+
+      expect(calls.smpPort).toBe(mockPort.port);
+      expect(mockPort.written[0]).toEqual(new Uint8Array([0x0d, 0x0a]));
+    });
+
+    it('a port without a product ID is probed', async () => {
+      useMockPort(undefined);
+      mockPort.addEmptyReadable();
+      mockPort.addBlockingReadable();
+      await conn.connect();
+
+      expect(mockPort.written[0]).toEqual(new Uint8Array([0x0d, 0x0a]));
+    });
+
+    it('a probe that finds nothing is followed by a single 0x00 before the protocol starts', async () => {
+      useMockPort(0xbabe);
+      mockPort.addEmptyReadable();
+      mockPort.addBlockingReadable();
+      await conn.connect();
+
+      expect(conn.connected).toBe(true);
+      expect(mockPort.written).toHaveLength(3);
+      expect(mockPort.written[2]).toEqual(new Uint8Array([0x00]));
+    });
+  });
+
   // ── 6. SMP handoff state ──────────────────────────────────────────────────
 
   describe('SMP handoff state', () => {
@@ -524,14 +574,14 @@ describe('ConnectionManager', () => {
 
   describe('frameToSend write failure', () => {
     it('writer.write() failure calls onError with "Send failed"', async () => {
-      // Build a port whose writable succeeds for the first 2 writes (probeSmp
-      // flush + frame) and then fails. The 3rd write comes from the protocol's
+      // Build a port whose writable succeeds for the probe's 2 writes and the
+      // 0x00 that ends them, then fails. The 4th write comes from the protocol's
       // frameToSend event after the main connection is established.
       let writeCount = 0;
       const failWritable = new WritableStream<Uint8Array>({
         write() {
           writeCount++;
-          if (writeCount > 2) throw new Error('USB write error');
+          if (writeCount > 3) throw new Error('USB write error');
         },
       });
 
@@ -551,6 +601,7 @@ describe('ConnectionManager', () => {
       const failPort = {
         open: vi.fn().mockResolvedValue(undefined),
         close: vi.fn().mockResolvedValue(undefined),
+        getInfo: () => ({ usbVendorId: 0xfeed }),
         get readable() {
           return readables[readableIdx++]!;
         },

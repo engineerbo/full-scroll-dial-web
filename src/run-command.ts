@@ -15,9 +15,8 @@ export type RunOutcome =
 
 /**
  * One-shot command wrapper that surfaces the response payload, unlike makeSaver()
- * which only reports status. Holds the poller gate for the whole exchange: the
- * reliable-serial layer allows one outstanding frame, so an interleaved poll would
- * make send() throw.
+ * which only reports status. Holds the poller gate for the whole exchange so polls
+ * don't queue up behind a slow command.
  */
 export function makeRunner(
   getPoller: () => Poller | null,

@@ -11,3 +11,5 @@ export const LOW_POWER_TIMEOUT_STOPS_S = [
 export const DEVICE_PORT_FILTER: SerialPortRequestOptions = {
   filters: [{ usbVendorId: 0xfeed }],
 };
+
+export const APP_USB_PRODUCT_ID = 0xbeef;

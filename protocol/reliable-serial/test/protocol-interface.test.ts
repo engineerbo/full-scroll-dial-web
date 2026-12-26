@@ -10,13 +10,36 @@
  */
 
 import { describe, expect, test, beforeEach, afterEach, vi } from 'vitest';
-import { CommandProtocol } from '../../command/src/command-protocol';
+import {
+  CommandProtocol,
+  MAX_QUEUED_COMMANDS,
+} from '../../command/src/command-protocol';
 import {
   FrameID,
   ACK_DEADLINE_MS,
   MAX_TX_RETRIES,
+  MAX_PAYLOAD_SIZE,
 } from '../src/protocol-engine';
 import { FrameCodec } from '../src/frame-codec';
+
+function ack(protocol: CommandProtocol, seq: number): void {
+  new FrameCodec()
+    .encodeFrame(new Uint8Array([FrameID.ACK, seq]))
+    .forEach((b) => protocol.receiveByte(b));
+}
+
+/** Decode a sent DATA frame into [seq, ...payload]. */
+function decodeData(encoded: Uint8Array): number[] {
+  const codec = new FrameCodec();
+  for (const b of encoded) {
+    const r = codec.decodeByte(b);
+    if (r.status === 'ok') {
+      expect(r.frame[0]).toBe(FrameID.DATA);
+      return [r.frame[1]!, ...r.frame.slice(4)];
+    }
+  }
+  throw new Error('no frame');
+}
 
 /** Push a raw ACK_SYNC frame into the protocol to complete the sync handshake. */
 function completeSync(protocol: CommandProtocol): void {
@@ -125,16 +148,120 @@ describe('CommandProtocol — integration with ProtocolEngine', () => {
     expect(mockOnFrameToSend.mock.calls[0][0]).toBeInstanceOf(Uint8Array);
   });
 
-  test('send() throws when a previous frame has not yet been acknowledged', () => {
-    const protocol = createProtocol();
-    protocol.start();
-    completeSync(protocol);
+  describe('send queue', () => {
+    function frames(): number[][] {
+      return mockOnFrameToSend.mock.calls.map((c) =>
+        decodeData(c[0] as Uint8Array)
+      );
+    }
 
-    protocol.send(0x01, 0x02, new Uint8Array([1, 2, 3]));
+    test('a send while a frame is in flight is queued and sent after its ACK', () => {
+      vi.useFakeTimers();
+      const protocol = createProtocol();
+      protocol.start();
+      completeSync(protocol);
+      mockOnFrameToSend.mockClear();
 
-    expect(() => protocol.send(0x01, 0x02, new Uint8Array([4, 5, 6]))).toThrow(
-      'Previous frame not yet acknowledged'
-    );
+      protocol.send(0x01, 0x02, new Uint8Array([1]));
+      expect(() =>
+        protocol.send(0x01, 0x03, new Uint8Array([2]))
+      ).not.toThrow();
+      expect(frames()).toEqual([[0, 0x01, 0x02, 1]]);
+
+      ack(protocol, 0);
+      expect(frames()).toEqual([
+        [0, 0x01, 0x02, 1],
+        [1, 0x01, 0x03, 2],
+      ]);
+    });
+
+    test('queued commands go out in order', () => {
+      vi.useFakeTimers();
+      const protocol = createProtocol();
+      protocol.start();
+      completeSync(protocol);
+      mockOnFrameToSend.mockClear();
+
+      for (let i = 0; i < 4; i++) protocol.send(0x01, i);
+      for (let i = 0; i < 4; i++) ack(protocol, i);
+      expect(frames().map((f) => f[2])).toEqual([0, 1, 2, 3]);
+    });
+
+    test('a send during the initial SYNC is queued and flushed after the handshake', () => {
+      vi.useFakeTimers();
+      const protocol = createProtocol();
+      protocol.start();
+      mockOnFrameToSend.mockClear();
+
+      protocol.send(0x00, 0x01);
+      expect(mockOnFrameToSend).not.toHaveBeenCalled();
+
+      completeSync(protocol);
+      expect(frames()).toEqual([[0, 0x00, 0x01]]);
+    });
+
+    test('a queued command is sent after the frame ahead of it fails', () => {
+      vi.useFakeTimers();
+      const protocol = createProtocol();
+      protocol.start();
+      completeSync(protocol);
+      mockOnFrameToSend.mockClear();
+
+      protocol.send(0x01, 0x02);
+      protocol.send(0x01, 0x03);
+      for (let i = 0; i <= MAX_TX_RETRIES; i++) {
+        vi.advanceTimersByTime(ACK_DEADLINE_MS);
+      }
+
+      expect(mockOnError).toHaveBeenCalledOnce();
+      const last = frames().at(-1)!;
+      expect(last).toEqual([1, 0x01, 0x03]);
+    });
+
+    test('stop() drops queued commands', () => {
+      vi.useFakeTimers();
+      const protocol = createProtocol();
+      protocol.start();
+      completeSync(protocol);
+      protocol.send(0x01, 0x02);
+      protocol.send(0x01, 0x03);
+
+      protocol.stop();
+      protocol.start();
+      completeSync(protocol);
+      mockOnFrameToSend.mockClear();
+      ack(protocol, 0);
+
+      expect(mockOnFrameToSend).not.toHaveBeenCalled();
+    });
+
+    test('throws when the queue is full', () => {
+      vi.useFakeTimers();
+      const protocol = createProtocol();
+      protocol.start();
+      completeSync(protocol);
+
+      protocol.send(0x01, 0x00);
+      for (let i = 0; i < MAX_QUEUED_COMMANDS; i++) protocol.send(0x01, 0x01);
+      expect(() => protocol.send(0x01, 0x02)).toThrow('Send queue full');
+    });
+
+    test('throws synchronously for an oversized payload even while busy', () => {
+      vi.useFakeTimers();
+      const protocol = createProtocol();
+      protocol.start();
+      completeSync(protocol);
+      protocol.send(0x01, 0x00);
+
+      expect(() =>
+        protocol.send(0x01, 0x01, new Uint8Array(MAX_PAYLOAD_SIZE - 1))
+      ).toThrow(/exceeds maximum/);
+    });
+
+    test('throws when not connected', () => {
+      const protocol = createProtocol();
+      expect(() => protocol.send(0x01, 0x00)).toThrow('Protocol not connected');
+    });
   });
 
   test("on('error') fires when sync retry is exhausted", () => {

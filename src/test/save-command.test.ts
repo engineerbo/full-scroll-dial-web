@@ -543,7 +543,7 @@ describe('makeSaver', () => {
     const protocol = makeProtocol();
     const onFailure = vi.fn();
     (protocol.send as ReturnType<typeof vi.fn>).mockImplementation(() => {
-      throw new Error('Previous frame not yet acknowledged');
+      throw new Error('Send queue full');
     });
     const { save } = makeSaver(
       () => null,

@@ -25,6 +25,8 @@ export interface ProtocolEngineEvents {
   onError: (error: Error) => void;
   onStateChange: (state: 'connected' | 'disconnected') => void;
   onSynced: () => void;
+  /** No frame is awaiting acknowledgement, so send() will accept the next one. */
+  onIdle?: () => void;
 }
 
 export class ProtocolEngine {
@@ -47,6 +49,14 @@ export class ProtocolEngine {
     this.events = events;
     this.frameCodec = new FrameCodec();
     this.events.onStateChange(this.state);
+  }
+
+  get busy(): boolean {
+    return this.pendingFrame !== null;
+  }
+
+  get connected(): boolean {
+    return this.state === 'connected';
   }
 
   public setOnFrameToSend(callback: (frame: Uint8Array) => void): void {
@@ -139,6 +149,7 @@ export class ProtocolEngine {
     this.txSeq = 0;
     this.rxSeq = 0;
     this.events.onSynced();
+    this.events.onIdle?.();
   }
 
   private handleAckSyncFrame(frame: Uint8Array): void {
@@ -151,6 +162,7 @@ export class ProtocolEngine {
     this.txSeq = 0;
     this.rxSeq = 0;
     this.events.onSynced();
+    this.events.onIdle?.();
   }
 
   private handleAckFrame(frame: Uint8Array): void {
@@ -167,6 +179,7 @@ export class ProtocolEngine {
       this.clearRetryTimer();
       this.pendingFrame = null;
       this.txSeq = (this.txSeq + 1) & 0xff;
+      this.events.onIdle?.();
     }
   }
 
@@ -259,6 +272,7 @@ export class ProtocolEngine {
         this.events.onError(
           new Error('Send failed: no ACK received after max retries')
         );
+        this.events.onIdle?.();
       }
     }
   }

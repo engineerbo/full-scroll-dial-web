@@ -1,7 +1,7 @@
 import { buildImageStateRequest, encodeLines } from '../protocol/mcumgr';
 import { SERIAL_CONFIG } from '../protocol/reliable-serial';
 import { CommandProtocol } from '../protocol/command';
-import { DEVICE_PORT_FILTER } from './constants';
+import { APP_USB_PRODUCT_ID, DEVICE_PORT_FILTER } from './constants';
 
 export const NO_RESPONSE_REASON =
   'No response from device — try updating its firmware';
@@ -56,7 +56,10 @@ export class ConnectionManager {
         await navigator.serial.requestPort(DEVICE_PORT_FILTER);
       await requestedPort.open({ baudRate: SERIAL_CONFIG.BAUD_RATE });
 
-      if (await this.probeSmp(requestedPort)) {
+      // The app doesn't speak mcumgr, and the probe bytes would corrupt its first frame
+      const probed =
+        requestedPort.getInfo().usbProductId !== APP_USB_PRODUCT_ID;
+      if (probed && (await this.probeSmp(requestedPort))) {
         try {
           await this.callbacks.onSmpDetected(requestedPort);
         } finally {
@@ -69,6 +72,12 @@ export class ConnectionManager {
       const protocol = new CommandProtocol();
       const writer = requestedPort.writable.getWriter();
       const reader = requestedPort.readable.getReader();
+
+      if (probed) {
+        // Terminate the probe bytes as their own frame so the device's decoder is
+        // clean for the first SYNC
+        await writer.write(new Uint8Array([0x00]));
+      }
 
       // The engine reports 'connected' as soon as it starts, before the device has
       // answered, so only treat the device as connected once the handshake completes
