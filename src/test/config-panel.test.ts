@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   GROUP,
   CORE_CMD,
+  CONFIG_CMD,
   PROTOCOL_VERSION,
   RESPONSE_STATUS,
 } from '../../protocol/command';
@@ -109,7 +110,7 @@ describe('info tips', () => {
     const cards = Array.from(container.children).filter(
       (el) => !untipped.has(el.id)
     );
-    expect(cards.length).toBe(9);
+    expect(cards.length).toBe(10);
     expect(
       container.querySelector('#resetDefaultsSection .info-tip')
     ).toBeNull();
@@ -338,6 +339,33 @@ describe('onSynced() — happy path', () => {
     ).length;
 
     expect(gasAfterInterval).toBe(gasBeforeInterval + 1);
+  });
+
+  it('reveals the low power card only when the device reports it', () => {
+    const protocol = makeMockProtocol();
+    const { panel, q } = makeSetup(protocol);
+    panel.onSynced();
+    expect(q('lowPowerSection').classList.contains('hidden')).toBe(true);
+
+    protocol.simulateResponse(
+      GROUP.CORE,
+      CORE_CMD.GET_ALL_STATES,
+      RESPONSE_STATUS.SUCCESS,
+      new Uint8Array([
+        GROUP.CONFIG,
+        CONFIG_CMD.GET_LOW_POWER_ENABLED,
+        1,
+        1,
+        GROUP.CONFIG,
+        CONFIG_CMD.GET_LOW_POWER_TIMEOUT,
+        2,
+        0x2c,
+        0x01,
+      ])
+    );
+
+    expect(q('lowPowerSection').classList.contains('hidden')).toBe(false);
+    expect(q('lowPowerTimeoutValue').textContent).toBe('5 min');
   });
 });
 

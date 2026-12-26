@@ -148,6 +148,8 @@ describe('wire values', () => {
       MIN_SENSITIVITY: 0x15,
       MAX_SENSITIVITY: 0x16,
       BACKLASH: 0x17,
+      LOW_POWER_ENABLED: 0x18,
+      LOW_POWER_TIMEOUT: 0x19,
     });
   });
 
@@ -169,6 +171,10 @@ describe('wire values', () => {
       SET_MAX_SENSITIVITY: 0x0d,
       GET_BACKLASH: 0x0e,
       SET_BACKLASH: 0x0f,
+      GET_LOW_POWER_ENABLED: 0x10,
+      SET_LOW_POWER_ENABLED: 0x11,
+      GET_LOW_POWER_TIMEOUT: 0x12,
+      SET_LOW_POWER_TIMEOUT: 0x13,
     });
   });
 

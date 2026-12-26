@@ -19,6 +19,7 @@ import {
 import { directionHtml, bindDirectionField } from './fields/direction';
 import { sensitivityHtml, bindSensitivityFields } from './fields/sensitivity';
 import { backlashHtml, bindBacklashField } from './fields/backlash';
+import { lowPowerHtml, bindLowPowerField } from './fields/low-power';
 import { selfTestHtml, bindSelfTestField } from './fields/self-test';
 import {
   resetDefaultsHtml,
@@ -39,6 +40,7 @@ const CARDS_HTML =
   directionHtml +
   sensitivityHtml +
   backlashHtml +
+  lowPowerHtml +
   selfTestHtml +
   resetDefaultsHtml;
 
@@ -79,6 +81,7 @@ export function bindConfigPanel(
   const directionBinding = bindDirectionField(ctx);
   const sensitivityBinding = bindSensitivityFields(ctx);
   const backlashBinding = bindBacklashField(ctx);
+  const lowPowerBinding = bindLowPowerField(ctx);
   const selfTestBinding = bindSelfTestField(ctx);
   const resetDefaultsBinding = bindResetDefaultsField(ctx);
 
@@ -102,6 +105,7 @@ export function bindConfigPanel(
       directionBinding.activate(),
       sensitivityBinding.activate(),
       backlashBinding.activate(),
+      lowPowerBinding.activate(),
       selfTestBinding.activate(),
       resetDefaultsBinding.activate(),
     ];
@@ -171,6 +175,7 @@ export function bindConfigPanel(
       directionBinding.cleanup();
       sensitivityBinding.cleanup();
       backlashBinding.cleanup();
+      lowPowerBinding.cleanup();
       selfTestBinding.cleanup();
       resetDefaultsBinding.cleanup();
       configLoadingSection.classList.add('hidden');

@@ -50,7 +50,7 @@ src/                     ← UI layer (vanilla TypeScript, no framework)
   connection.ts            SerialPort lifecycle + SMP probe + command protocol bridge
   config/                  Config panel — each file owns one field or shared utility
     index.ts               Orchestrator: injects HTML, runs syncAndBind, exposes ConfigPanel API
-    field-utils.ts         FieldContext/FieldBinding interfaces, checkPoll, makeFieldCallback, class strings
+    field-utils.ts         FieldContext/FieldBinding interfaces, checkPoll, readU16LE, makeFieldCallback, class strings
     fields/
       device-info.ts       Read-only firmware/hardware/serial card (poll-driven)
       direction.ts         Direction select field
@@ -58,6 +58,7 @@ src/                     ← UI layer (vanilla TypeScript, no framework)
       scroll-mode.ts       Scroll mode select field
       button-actions.ts    Button press + long-press select fields
       backlash.ts          Scroll backlash (lost motion on reversal) slider
+      low-power.ts         Low power switch + timeout slider (two firmware values, revealed when both are polled)
       self-test.ts         Run-self-test action card (not poll-driven, see below)
       reset-defaults.ts    Restore-defaults action card with two-click confirm (not poll-driven)
   dfu.ts                   DFU UI: device info, file upload, progress, session control
@@ -96,13 +97,14 @@ Browser
 
 All shared timing/layout values live in `src/constants.ts`:
 
-| Constant                  | Value   | Purpose                                               |
-| ------------------------- | ------- | ----------------------------------------------------- |
-| `POST_SYNC_SETTLE_MS`     | 1000 ms | Wait after protocol sync before starting config panel |
-| `SENSITIVITY_DEBOUNCE_MS` | 500 ms  | Slider save debounce                                  |
-| `POLL_INTERVAL_MS`        | 1000 ms | GET_ALL_STATES polling interval                       |
-| `THUMB_RADIUS_PX`         | 8 px    | Range thumb radius for label positioning              |
-| `DEVICE_PORT_FILTER`      | 0xFEED  | Port picker USB vendor ID filter (app and bootloader) |
+| Constant                    | Value     | Purpose                                               |
+| --------------------------- | --------- | ----------------------------------------------------- |
+| `POST_SYNC_SETTLE_MS`       | 1000 ms   | Wait after protocol sync before starting config panel |
+| `SENSITIVITY_DEBOUNCE_MS`   | 500 ms    | Slider save debounce                                  |
+| `POLL_INTERVAL_MS`          | 1000 ms   | GET_ALL_STATES polling interval                       |
+| `THUMB_RADIUS_PX`           | 8 px      | Range thumb radius for label positioning              |
+| `DEVICE_PORT_FILTER`        | 0xFEED    | Port picker USB vendor ID filter (app and bootloader) |
+| `LOW_POWER_TIMEOUT_STOPS_S` | 5 s – 1 h | Low power timeout slider stops                        |
 
 Protocol-layer constants (baud rate, command IDs, TLV types) live in `protocol/*/src/constants.ts`.
 
@@ -118,6 +120,7 @@ Protocol-layer constants (baud rate, command IDs, TLV types) live in `protocol/*
    - Export `bindMyField(ctx: FieldContext): FieldBinding`
    - Wire the `<select>` `change` handler in `bindMyField` (fires once at init)
    - In `activate()`, call `makeFieldCallback(...)` and return a poll handler via `checkPoll(...)`
+     (`checkPoll` reads the first byte; pass a decoder such as `readU16LE` for multi-byte values)
    - In `cleanup()`, hide the section
 3. In `src/config/index.ts`:
    - Import `myFieldHtml` and `bindMyField`
